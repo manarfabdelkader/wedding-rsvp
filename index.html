@@ -462,22 +462,54 @@ td.empty { text-align: center; color: var(--olive-deep); padding: 28px 14px; }
   }
 
   function sendToSheets(payload) {
-    var ctl = ("AbortController" in window) ? new AbortController() : null;
-    var timer = ctl ? setTimeout(function () { ctl.abort(); }, 20000) : null;
-    return fetch(SHEETS_URL, {
-      method: "POST",
-      mode: "no-cors",
-      headers: { "Content-Type": "text/plain;charset=utf-8" },
-      body: JSON.stringify(payload),
-      redirect: "follow",
-      signal: ctl ? ctl.signal : undefined
-    }).then(function () {
-      // Apps Script's cross-origin response is opaque in no-cors mode.
-      // A resolved request means the browser sent it; confirm the row in the host dashboard.
-      if (timer) clearTimeout(timer);
-    }, function (err) {
-      if (timer) clearTimeout(timer);
-      throw err;
+    // Submit through a hidden HTML form + iframe. This avoids mobile Safari's
+    // cross-origin fetch/CORS restrictions with the Apps Script redirect.
+    return new Promise(function (resolve, reject) {
+      var frameName = "rsvp_submit_frame_" + String(Date.now());
+      var frame = document.createElement("iframe");
+      frame.name = frameName;
+      frame.style.display = "none";
+      frame.setAttribute("aria-hidden", "true");
+
+      var postForm = document.createElement("form");
+      postForm.method = "POST";
+      postForm.action = SHEETS_URL;
+      postForm.target = frameName;
+      postForm.style.display = "none";
+
+      var field = document.createElement("input");
+      field.type = "hidden";
+      field.name = "payload";
+      field.value = JSON.stringify(payload);
+      postForm.appendChild(field);
+
+      var finished = false;
+      var timeout = setTimeout(function () {
+        finish(new Error("RSVP request timed out."));
+      }, 30000);
+
+      function finish(err) {
+        if (finished) return;
+        finished = true;
+        clearTimeout(timeout);
+        frame.onload = null;
+        if (postForm.parentNode) postForm.parentNode.removeChild(postForm);
+        // Keep the iframe briefly so the browser can finish its navigation.
+        setTimeout(function () {
+          if (frame.parentNode) frame.parentNode.removeChild(frame);
+        }, 1000);
+        if (err) reject(err); else resolve();
+      }
+
+      frame.onload = function () {
+        // The iframe's response is cross-origin and cannot be inspected here.
+        // Apps Script processes doPost before returning this response.
+        finish();
+      };
+
+      document.body.appendChild(frame);
+      document.body.appendChild(postForm);
+      postForm.submit();
     });
   }
 
