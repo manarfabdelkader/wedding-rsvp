@@ -355,12 +355,12 @@ td.empty { text-align: center; color: var(--olive-deep); padding: 28px 14px; }
 (function () {
   // Links to fill in: paste the real addresses between the quotes.
   // 1. Paste your shared Google Photos album link between the quotes (must start with https://).
-  var PHOTOS_URL = "https://photos.app.goo.gl/U5c4bvBpwkXbuMvm8";
+  var PHOTOS_URL = "";
 
   // 2. Paste your deployed Google Apps Script web app URL between the quotes (ends with /exec).
   //    Leave it as is to keep saving replies inside Claude.
   var SHEETS_URL = "https://script.google.com/macros/s/AKfycbxZ4yrPytwTkXshZ1v1EMIuw3KMssBlgdqm0Tc0Qz9M2j1WRBWn30rqf2daSvBjycb3TQ/exec";
-  var useSheets = /^https:\/\/script\.google\.com\//.test(SHEETS_URL);
+  var useSheets = /^https:\/\/script\.google\.com\//.test(SHEETS_URL) && SHEETS_URL.indexOf("PASTE_YOUR_") !== 0;
 
   // Event: Friday 1 Jan 2027, 3:00 PM Cairo time (UTC+2) = 13:00 UTC, 4 hours.
   var START_UTC = Date.UTC(2027, 0, 8, 16, 0, 0);
@@ -466,13 +466,19 @@ td.empty { text-align: center; color: var(--olive-deep); padding: 28px 14px; }
     var timer = ctl ? setTimeout(function () { ctl.abort(); }, 20000) : null;
     return fetch(SHEETS_URL, {
       method: "POST",
+      mode: "no-cors",
       headers: { "Content-Type": "text/plain;charset=utf-8" },
       body: JSON.stringify(payload),
       redirect: "follow",
       signal: ctl ? ctl.signal : undefined
-    }).then(function (r) { return r.json(); }).then(function (j) {
-      if (!j || (j.result !== "success" && j.ok !== true)) throw new Error("not saved");
-    }).then(function () { if (timer) clearTimeout(timer); }, function (err) { if (timer) clearTimeout(timer); throw err; });
+    }).then(function () {
+      // Apps Script's cross-origin response is opaque in no-cors mode.
+      // A resolved request means the browser sent it; confirm the row in the host dashboard.
+      if (timer) clearTimeout(timer);
+    }, function (err) {
+      if (timer) clearTimeout(timer);
+      throw err;
+    });
   }
 
   form.addEventListener("submit", function (e) {
@@ -530,7 +536,7 @@ td.empty { text-align: center; color: var(--olive-deep); padding: 28px 14px; }
       lastRows.forEach(function (r) {
         lines.push([r.name, r.reply === "no" ? "Declined" : "Attending", r.reply === "no" ? 0 : (r.count || 1), r.note, r.sentAt].map(csvCell).join(","));
       });
-      return dl.save({ filename: "abdelrahman-and-manar-guest-list.csv", data: "\ufeff" + lines.join("\r\n") })
+      return dl.save({ filename: "karim-and-farida-guest-list.csv", data: "\ufeff" + lines.join("\r\n") })
         .catch(function () { toast("The file was not saved."); });
     });
   });
