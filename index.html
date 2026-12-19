@@ -462,14 +462,20 @@ td.empty { text-align: center; color: var(--olive-deep); padding: 28px 14px; }
   }
 
   function sendToSheets(payload) {
-    // Submit through a hidden HTML form + iframe. This avoids mobile Safari's
-    // cross-origin fetch/CORS restrictions with the Apps Script redirect.
+    // Wait for the iframe's initial about:blank load BEFORE submitting.
+    // Otherwise Safari can mistake that initial load for a completed RSVP.
     return new Promise(function (resolve, reject) {
       var frameName = "rsvp_submit_frame_" + String(Date.now());
       var frame = document.createElement("iframe");
       frame.name = frameName;
-      frame.style.display = "none";
+      frame.title = "RSVP submission";
       frame.setAttribute("aria-hidden", "true");
+      frame.style.position = "fixed";
+      frame.style.left = "-10000px";
+      frame.style.bottom = "0";
+      frame.style.width = "1px";
+      frame.style.height = "1px";
+      frame.style.border = "0";
 
       var postForm = document.createElement("form");
       postForm.method = "POST";
@@ -484,32 +490,56 @@ td.empty { text-align: center; color: var(--olive-deep); padding: 28px 14px; }
       postForm.appendChild(field);
 
       var finished = false;
+      var initialLoadSeen = false;
       var timeout = setTimeout(function () {
-        finish(new Error("RSVP request timed out."));
+        finish(new Error("RSVP request timed out. Please try again."));
       }, 30000);
+
+      function cleanup() {
+        clearTimeout(timeout);
+        frame.onload = null;
+        if (postForm.parentNode) postForm.parentNode.removeChild(postForm);
+        setTimeout(function () {
+          if (frame.parentNode) frame.parentNode.removeChild(frame);
+        }, 1000);
+      }
 
       function finish(err) {
         if (finished) return;
         finished = true;
-        clearTimeout(timeout);
-        frame.onload = null;
-        if (postForm.parentNode) postForm.parentNode.removeChild(postForm);
-        // Keep the iframe briefly so the browser can finish its navigation.
-        setTimeout(function () {
-          if (frame.parentNode) frame.parentNode.removeChild(frame);
-        }, 1000);
+        cleanup();
         if (err) reject(err); else resolve();
       }
 
       frame.onload = function () {
-        // The iframe's response is cross-origin and cannot be inspected here.
-        // Apps Script processes doPost before returning this response.
+        if (!initialLoadSeen) {
+          // This is only the iframe's empty initial document, not an RSVP.
+          initialLoadSeen = true;
+          try {
+            postForm.submit();
+          } catch (err) {
+            finish(err);
+          }
+          return;
+        }
+        // A subsequent load means the POST navigation completed.
+        // The cross-origin response cannot be inspected by this page.
         finish();
       };
 
-      document.body.appendChild(frame);
       document.body.appendChild(postForm);
-      postForm.submit();
+      document.body.appendChild(frame);
+      // Fallback if Safari does not fire the initial about:blank load event.
+      setTimeout(function () {
+        if (!initialLoadSeen && !finished) {
+          initialLoadSeen = true;
+          try {
+            postForm.submit();
+          } catch (err) {
+            finish(err);
+          }
+        }
+      }, 250);
     });
   }
 
